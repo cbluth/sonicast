@@ -1,0 +1,102 @@
+# Build the CLI for Linux and macOS plus the static web app, and attach them to a GitHub release.
+# Trigger: push a tag matching Cargo.toml's version:  make release V=0.4.0 NOTES="..."  then  make push-release V=0.4.0
+name: release
+
+# Moving a tag (make push-tag) rebuilds its release; deleting it (make push-untag) drops the release.
+on:
+  push:
+    tags: ['v*']
+  delete:
+
+permissions:
+  contents: write
+
+jobs:
+  drop:
+    if: github.event_name == 'delete' && github.event.ref_type == 'tag' && startsWith(github.event.ref, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete the release of the deleted tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.ref }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes && echo "deleted release $TAG"
+          else echo "no release for $TAG"; fi
+
+  cli:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu,  os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin,      os: macos-latest }
+          - { target: x86_64-apple-darwin,       os: macos-latest }   # Intel Macs, cross-built on Apple silicon
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Tag matches Cargo.toml version
+        shell: bash
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME ≠ Cargo.toml v$v"; exit 1; }
+
+      - name: Test (native targets only)
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: cargo test --features cli
+
+      - run: cargo build --release --features cli --target ${{ matrix.target }}
+
+      - name: Package
+        shell: bash
+        run: |
+          name=sonicast-$GITHUB_REF_NAME-${{ matrix.target }}
+          mkdir $name && cp target/${{ matrix.target }}/release/sonicast Readme.md $name/
+          tar czf $name.tar.gz $name
+          shasum -a 256 $name.tar.gz > $name.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: sonicast-*.tar.gz*
+
+  release:
+    needs: cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Web app (offline copy of the PWA)
+        run: |
+          make dist
+          name=sonicast-$GITHUB_REF_NAME-web
+          (cd dist && zip -qr ../$name.zip .)
+          sha256sum $name.zip > $name.zip.sha256
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          merge-multiple: true
+
+      - name: Create release (notes = the annotated tag's message)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # checkout keeps only a lightweight copy of the tag; fetch the real one so its message is readable
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          # a re-pushed (moved) tag replaces its release
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then gh release delete "$GITHUB_REF_NAME" --yes; fi
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-from-tag --verify-tag sonicast-*.tar.gz* sonicast-*-web.zip*
