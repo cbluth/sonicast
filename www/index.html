@@ -1,0 +1,1204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+<title>sonicast — files over sound</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script>/* apply the saved theme before first paint */ try { const t = JSON.parse(localStorage.getItem('sonicast') || '{}').theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --card: #fff; --fg: #15171a; --muted: #6b7280; --line: #e3e5e9;
+    --accent: #2563eb; --accent-fg: #fff; --ok: #16a34a; --warn: #d97706; --bad: #dc2626;
+    --sel: color-mix(in srgb, var(--accent) 12%, transparent);
+    --radius: 12px; --tap: 44px;
+  }
+  /* dark: follow the system unless the theme switcher forces one */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme=light]) { --bg: #0f1115; --card: #181b21; --fg: #e8eaed; --muted: #9aa0a8; --line: #2a2f37; --accent: #4f8cff; }
+  }
+  :root[data-theme=dark] { color-scheme: dark; --bg: #0f1115; --card: #181b21; --fg: #e8eaed; --muted: #9aa0a8; --line: #2a2f37; --accent: #4f8cff; }
+  :root[data-theme=light] { color-scheme: light }
+  #theme { flex: none; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+           color: var(--fg); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 }
+  * { box-sizing: border-box }
+  html { -webkit-text-size-adjust: 100% }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         padding-bottom: env(safe-area-inset-bottom) }
+  main { max-width: 760px; margin: 0 auto; padding: 0 12px 16px }
+
+  /* header + tabs: sticky, segmented, full width on phones */
+  header { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent);
+           backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+           padding: calc(8px + env(safe-area-inset-top)) 12px 8px }
+  header .in { max-width: 760px; margin: 0 auto; display: flex; align-items: center; gap: 12px }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: -.01em; white-space: nowrap }
+  nav { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--line); border-radius: 10px; padding: 3px; gap: 3px }
+  nav button { font: inherit; font-size: 14px; font-weight: 500; min-height: 36px; border: 0; border-radius: 8px; background: none;
+               color: var(--muted); cursor: pointer }
+  nav button[aria-selected=true] { background: var(--card); color: var(--fg); box-shadow: 0 1px 2px #0002 }
+  @media (max-width: 420px) { header h1 { display: none } }
+
+  section[role=tabpanel] { padding-top: 12px }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px }
+  .card > h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600 }
+  .hint { color: var(--muted); font-size: 13px }
+  .field { display: block; margin: 0 0 12px } .field:last-child { margin-bottom: 0 }
+  .field > span:first-child { display: block; font-size: 13px; font-weight: 500; margin-bottom: 4px }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-bottom: 12px }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr } }
+
+  /* inputs: 16px stops iOS zooming on focus */
+  input[type=text], input[type=password], input:not([type]), textarea, select {
+    width: 100%; font: 16px system-ui, sans-serif; color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; min-height: var(--tap) }
+  textarea { font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; min-height: 96px }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px }
+  input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; flex: none }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: var(--tap); margin: 0 }
+  input[type=file] { width: 100%; font-size: 14px; color: var(--muted) }
+  input[type=file]::file-selector-button { font: inherit; font-weight: 500; min-height: 40px; padding: 0 14px; margin-right: 10px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); cursor: pointer }
+  .check { display: flex; align-items: center; gap: 10px; min-height: var(--tap); cursor: pointer }
+  .keyrow { display: flex; gap: 8px; align-items: center } .keyrow input { flex: 1 }
+  .keyrow .check { font-size: 13px; color: var(--muted); white-space: nowrap }
+
+  button { font: inherit; cursor: pointer; color: inherit }
+  .btn { min-height: var(--tap); padding: 0 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--card);
+         font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; color: var(--fg) }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg) }
+  .btn.danger { color: var(--bad) }
+  .btn.small { min-height: 34px; padding: 0 12px; font-size: 13px }
+  .btn:disabled { opacity: .45; cursor: default }
+  .btn:not(:disabled):active { transform: scale(.98) }
+
+  /* action bar: sticks to the bottom of the screen so the main buttons are always in thumb reach */
+  .actions { position: sticky; bottom: 0; z-index: 5; display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px;
+             padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%) }
+  .actions.four { grid-template-columns: 1.5fr 1.5fr 1fr 1fr }
+  @media (max-width: 420px) { .actions.four { grid-template-columns: 1fr 1fr } }
+  .status { font-size: 13px; color: var(--muted); min-height: 1.2em; margin: -4px 0 12px }
+
+  /* send-mode toggles: each one reveals its own options card below */
+  .pills { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px }
+  .pill { display: flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 8px 12px; border: 1px solid var(--line);
+          border-radius: 10px; cursor: pointer; font-weight: 600; -webkit-tap-highlight-color: transparent }
+  .pill:has(input:checked) { border-color: var(--accent); background: var(--sel) }
+  .pill input { width: 18px; height: 18px }
+
+  /* profile picker */
+  .profs { display: grid; gap: 6px }
+  .prof { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 12px; min-height: 56px;
+          border: 1px solid var(--line); border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent }
+  .prof.on { border-color: var(--accent); background: var(--sel) }
+  .prof b { font-size: 15px } .prof .meta { font-size: 12px; color: var(--muted) } .prof .rate { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap }
+  .prof .use { grid-column: 2 / 4; font-size: 12px; color: var(--muted); margin-top: -2px }
+
+  /* receive status */
+  progress { width: 100%; height: 10px; border-radius: 6px; overflow: hidden; appearance: none; -webkit-appearance: none; border: 0; background: var(--line) }
+  progress::-webkit-progress-bar { background: var(--line) } progress::-webkit-progress-value { background: var(--accent) }
+  progress::-moz-progress-bar { background: var(--accent) }
+  #stat { font-size: 13px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums }
+  #level { font-size: 13px; margin-top: 4px } #level:empty { display: none }
+  canvas { display: block; width: 100%; height: 120px; margin-top: 10px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 4%, transparent) }
+  #advice { font-size: 14px; font-weight: 500; margin-top: 10px } #advice:empty { display: none }
+  .stats { display: grid; gap: 8px; margin-top: 10px } .stats:empty { display: none }
+  .srow { display: grid; grid-template-columns: 88px 1fr auto; align-items: center; gap: 2px 10px; font-variant-numeric: tabular-nums }
+  .srow b { font-size: 14px } .srow .pct { font-weight: 600; font-size: 14px; text-align: right; min-width: 3.5em }
+  .srow .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden } .srow .bar i { display: block; height: 100% }
+  .srow .sub { grid-column: 2 / 4; font-size: 12px; color: var(--muted) }
+
+  /* hashes + files */
+  .hashes { font-size: 13px } .hashes:empty { display: none } .hashes > * + * { margin-top: 6px }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: copy; background: color-mix(in srgb, var(--fg) 6%, transparent);
+         padding: 1px 5px; border-radius: 5px; white-space: nowrap }
+  .hashes .big code { font-size: 15px; font-weight: 600; letter-spacing: .04em; padding: 3px 7px }
+  .hashes table { border-collapse: collapse; width: 100% } .hashes td { padding: 3px 8px 3px 0; vertical-align: middle; text-align: left; word-break: break-all }
+  .ok { color: var(--ok) } .bad { color: var(--bad); font-weight: 600 }
+  #out { display: grid; gap: 8px } #out:empty { display: none } #out a.btn { justify-content: space-between; font-weight: 500 }
+  .filesize { color: var(--muted); font-weight: 400; font-size: 13px }
+
+  /* history cards */
+  .hbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+  .hbar #hcount { margin-left: auto; color: var(--muted); font-size: 13px }
+  #hlist { display: grid; gap: 10px; margin-top: 12px }
+  .run { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px }
+  .run .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; color: var(--muted) }
+  .run .top b { color: var(--fg); font-size: 14px }
+  .run .edit { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; margin: 10px 0 }
+  @media (max-width: 480px) { .run .edit { grid-template-columns: 1fr } }
+  .run .edit input { min-height: 38px; padding: 6px 10px; font-size: 16px }
+  .run .ps { display: flex; flex-wrap: wrap; gap: 6px } .run .ps span { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line) }
+  .run .ps span.best { border-color: var(--accent); background: var(--sel) }
+  .run .foot { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 8px; align-items: center }
+  .run .foot button { margin-left: auto }
+
+  /* log */
+  details.log { margin-top: 4px } details.log summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 10px 0; list-style: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  details.log summary::before { content: '▸ '; } details.log[open] summary::before { content: '▾ ' }
+  #log { background: #0b0d10; color: #9fe39f; padding: 10px; height: 14em; overflow: auto; font: 12px/1.4 ui-monospace, monospace;
+         border-radius: 10px; margin: 0; white-space: pre-wrap; word-break: break-word }
+  /* QR frames: one canvas pixel per module, scaled up crisp; full screen centres them on white */
+  #qrwrap { background: #fff; border-radius: 8px; padding: 0; display: flex; align-items: center; justify-content: center }
+  #qrcv { width: 100%; max-width: min(100%, 72vh); height: auto; aspect-ratio: 1; image-rendering: pixelated; background: #fff; margin: 0; border-radius: 0 }
+  #qrwrap:fullscreen { border-radius: 0 } #qrwrap:fullscreen #qrcv { width: min(100vw, 100vh); max-width: none }
+  .card > h2.row { display: flex; justify-content: space-between; align-items: center }
+  #cam { display: block; width: 100%; max-height: 40vh; object-fit: contain; border-radius: 8px; margin-top: 10px; background: #000 }
+  [hidden] { display: none !important }
+</style>
+
+<header><div class="in">
+  <h1>🔊 sonicast</h1>
+  <nav role="tablist">
+    <button role="tab" id="tab-tx" data-panel="tx">Send</button>
+    <button role="tab" id="tab-rx" data-panel="rx">Receive</button>
+    <button role="tab" id="tab-history" data-panel="history">History</button>
+  </nav>
+  <button id="theme" type="button"></button>
+</div></header>
+
+<main>
+<section id="tx" role="tabpanel">
+  <div class="card">
+    <h2>Send as</h2>
+    <div class="pills">
+      <label class="pill" title="play it through the speaker for a receiver's microphone"><input type="checkbox" id="txsound" checked>🔊 Sound</label>
+      <label class="pill" title="show QR frames for a receiver's camera; with sound too, both carry different packets"><input type="checkbox" id="txqr">▦ QR frames</label>
+      <label class="pill" title="zstd; off for jpg, mp4, zip… that don't shrink"><input type="checkbox" id="compress" checked>🗜 Compress</label>
+      <label class="pill" title="only receivers with the key can open it"><input type="checkbox" id="txenc">🔒 Encrypt</label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>What to send</h2>
+    <label class="field"><span>Files</span><input type="file" id="files" multiple></label>
+    <label class="field"><span>…or a folder <span class="hint">(desktop browsers)</span></span><input type="file" id="dir" webkitdirectory></label>
+    <label class="field"><span>Text <span class="hint">— on its own or with files</span></span>
+      <textarea id="txtext" rows="4" placeholder="paste or type text to send"></textarea></label>
+    <label class="field"><span>…or a generated test file <span class="hint">— random bytes, the same every time; also used by Test's QR frames</span></span>
+      <select id="testsize"><option value="0">none</option><option value="512">512 B</option><option value="1024">1 KB</option>
+        <option value="10240">10 KB</option><option value="102400">100 KB</option><option value="1048576">1 MB</option>
+        <option value="5242880">5 MB</option><option value="10485760">10 MB</option></select></label>
+  </div>
+
+  <div id="soundopts" class="card">
+    <h2>Sound <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">— ticked profiles take turns</span></h2>
+    <div id="profiles"></div>
+    <div class="field" style="margin-top:12px"><span>Volume <span id="volval" class="hint"></span></span>
+      <input type="range" id="vol" min="0" max="11" step="1" value="10" list="volsteps"></div>
+    <datalist id="volsteps"><option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option><option value="4"></option><option value="5"></option><option value="6"></option><option value="7"></option><option value="8"></option><option value="9"></option><option value="10"></option><option value="11"></option></datalist>
+  </div>
+
+  <div id="qropts" class="card" hidden>
+    <h2>QR frames <span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400">— for a receiver's camera</span></h2>
+    <div class="grid2" style="margin-bottom:0">
+      <label class="field"><span>Frames per second <span class="hint">(CLI: --fps)</span></span><select id="qrfps"><option>2</option><option>4</option><option>6</option><option>8</option><option selected>10</option><option>15</option></select></label>
+      <label class="field"><span>Error correction <span class="hint">(-l)</span></span><select id="qrlevel"><option value="0" selected>L — densest</option><option value="1">M</option><option value="2">Q</option><option value="3">H — most robust</option></select></label>
+      <label class="field"><span>Colours <span class="hint">(--rgb)</span></span><select id="qrcolors"><option value="1" selected>Black and white</option><option value="3">RGB — 3 packets per frame</option></select></label>
+      <label class="field"><span>Code size <span id="qrsizehint" class="hint">(--size)</span></span><select id="qrsize">
+        <option value="5">5 — small, easiest to scan</option><option value="8">8</option><option value="12">12</option><option value="15" selected>15</option>
+        <option value="18">18</option><option value="22">22</option><option value="26">26</option><option value="30">30</option><option value="40">40 — most per frame</option></select></label>
+      <label class="field"><span>Quiet zone <span class="hint">(-q)</span></span><select id="qrquiet"><option value="4" selected>4 modules</option><option value="2">2</option><option value="1">1</option></select></label>
+    </div>
+  </div>
+
+  <div id="txkeybox" class="card" hidden>
+    <h2>Encryption key</h2>
+    <div class="keyrow"><input id="txkey" type="password" autocomplete="new-password" placeholder="secret key" aria-label="secret key">
+      <label class="check"><input type="checkbox" class="showkey" data-for="txkey"> show</label></div>
+  </div>
+
+  <div id="txhash" class="card hashes"></div>
+  <div id="qrcard" class="card" hidden>
+    <h2 class="row">QR frames <button id="qrfull" type="button" class="btn small">Full screen</button></h2>
+    <div id="qrwrap"><canvas id="qrcv" width="1" height="1"></canvas></div>
+    <div id="qrinfo" class="hint" style="margin-top:8px"></div>
+  </div>
+
+  <div class="actions">
+    <button id="send" class="btn primary">Send</button>
+    <button id="sound" class="btn">Test</button>
+    <button id="txstop" class="btn danger" disabled>Stop</button>
+  </div>
+  <div id="txinfo" class="status"></div>
+</section>
+
+<section id="rx" role="tabpanel">
+  <div class="card">
+    <h2>Receive with</h2>
+    <div class="pills">
+      <label class="pill" title="hear the sender's sound"><input type="checkbox" id="rxmic" checked>🎤 Microphone</label>
+      <label class="pill" title="read the sender's QR frames; with the mic too, both add to one transfer"><input type="checkbox" id="rxcam">📷 Camera</label>
+      <label class="pill" title="the sender set a secret key"><input type="checkbox" id="rxenc">🔒 Encrypted</label>
+    </div>
+  </div>
+
+  <div id="rxkeybox" class="card" hidden>
+    <h2>Encryption key</h2>
+    <div class="keyrow"><input id="rxkey" type="password" autocomplete="new-password" placeholder="secret key" aria-label="secret key">
+      <label class="check"><input type="checkbox" class="showkey" data-for="rxkey"> show</label></div>
+    <button id="retry" class="btn primary small" style="margin-top:8px" hidden>Open with this key</button>
+  </div>
+
+  <div class="card">
+    <h2>Setup</h2>
+    <div class="grid2">
+      <label class="field"><span>Link</span><input id="link" list="links" placeholder="e.g. USB converter + cable"></label>
+      <label class="field"><span>Note</span><input id="note" placeholder="e.g. vol 30%, 40 cm away"></label>
+    </div>
+    <datalist id="links"></datalist>
+  </div>
+
+  <div class="card">
+    <h2>Signal</h2>
+    <progress id="prog" max="1" value="0"></progress>
+    <div id="stat">Tap <b>Listen</b> to receive, or <b>Calibrate</b> while the sender plays <b>Test</b>.</div>
+    <video id="cam" playsinline muted hidden></video>
+    <div id="camstats" class="stats" hidden></div>
+    <div id="micstats">
+      <div id="level"></div>
+      <canvas id="snr"></canvas>
+      <div id="advice"></div>
+      <div id="table" class="stats"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Received</h2>
+    <div class="field"><span style="display:flex;justify-content:space-between;align-items:center">Text
+      <button id="copytext" type="button" class="btn small" disabled>Copy</button></span>
+      <textarea id="rxtext" rows="4" readonly placeholder="text from the sender appears here"></textarea></div>
+    <div id="rxhash" class="hashes"></div>
+    <div id="out"></div>
+  </div>
+
+  <div class="actions four">
+    <button id="listen" class="btn primary">Listen</button>
+    <button id="calib" class="btn">Calibrate</button>
+    <button id="rxstop" class="btn danger" disabled>Stop</button>
+    <button id="snap" class="btn" disabled title="record the current numbers in History without stopping">Save</button>
+  </div>
+</section>
+
+<section id="history" role="tabpanel">
+  <div class="hbar">
+    <button id="hcsv" class="btn small">Export CSV</button>
+    <button id="hjson" class="btn small">Export JSON</button>
+    <button id="hclear" class="btn small danger">Clear all</button>
+    <span id="hcount"></span>
+  </div>
+  <p class="hint">Runs are recorded when receiving stops or a file completes; <b>Save</b> records a snapshot. Link and note are editable. CSV: one row per profile per run (one row for a camera-only run), with the camera's numbers on each.</p>
+  <div id="hlist"></div>
+</section>
+
+<details class="log"><summary id="logsum">Log</summary><pre id="log"></pre></details>
+</main>
+
+<script type="module">
+const NAMES = ['robust', 'air', 'air16', 'fast', 'cable', 'narrow16', 'narrow64', 'room16'];
+// [modulation, code rate, band, guard interval, best for]
+const META = [
+  ['QPSK', '½', '0.7–8 kHz', '10.7 ms', 'weak links, fallback'],
+  ['QPSK', '⅔', '0.7–15 kHz', '10.7 ms', 'speakers'],
+  ['16-QAM', '⅔', '0.7–15 kHz', '10.7 ms', 'speakers, quiet room'],
+  ['16-QAM', '⅘', '0.4–19 kHz', '10.7 ms', 'good speakers, close range'],
+  ['64-QAM', '⅘', '0.2–21.5 kHz', '10.7 ms', 'audio cable'],
+  ['16-QAM', '⅔', '0.3–7.3 kHz', '10.7 ms', 'voice-grade inputs'],
+  ['64-QAM', '⅘', '0.3–7.3 kHz', '10.7 ms', 'voice-grade inputs, cable'],
+  ['16-QAM', '⅔', '0.7–15 kHz', '21 ms', 'reverberant rooms'],
+];
+const DESC = META.map(([m, r, b, g]) => `${m} r${r} ${b}, ${g} guard`);
+const $ = id => document.getElementById(id);
+
+// Settings survive reloads (localStorage, per origin).
+const saved = (() => { try { return JSON.parse(localStorage.getItem('sonicast') || '{}'); } catch { return {}; } })();
+const save = patch => { Object.assign(saved, patch); try { localStorage.setItem('sonicast', JSON.stringify(saved)); } catch {} };
+
+// Theme switcher: auto (system) → light → dark.
+{
+  const btn = document.getElementById('theme'), root = document.documentElement;
+  const metas = [...document.querySelectorAll('meta[name=theme-color]')];
+  const sysMedia = metas.map(m => m.media);   // the (prefers-color-scheme) queries, restored for auto
+  const order = ['auto', 'light', 'dark'], icon = { auto: '◐', light: '☀', dark: '☾' };
+  const apply = t => {
+    if (t === 'auto') delete root.dataset.theme; else root.dataset.theme = t;
+    metas.forEach((m, i) => m.media = t === 'auto' ? sysMedia[i] : (m.content === '#0f1115') === (t === 'dark') ? 'all' : 'not all');
+    btn.textContent = icon[t];
+    btn.title = btn.ariaLabel = `Theme: ${t} (click to change)`;
+  };
+  let theme = order.includes(saved.theme) ? saved.theme : 'auto';
+  apply(theme);
+  btn.onclick = () => { theme = order[(order.indexOf(theme) + 1) % 3]; save({ theme }); apply(theme); };
+}
+
+// Volume snaps to a log ladder: cable links need very low levels, speakers need high ones.
+const VOLS = [0.002, 0.005, 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5, 0.8, 1];
+const vol = () => VOLS[+$('vol').value];
+const showVol = () => { const v = vol(); $('volval').textContent = `${v} (${(20 * Math.log10(v)).toFixed(0)} dB)`; };
+if (saved.vol != null) $('vol').value = saved.vol;
+if (saved.compress != null) $('compress').checked = saved.compress;
+$('compress').onchange = () => save({ compress: $('compress').checked });
+$('vol').addEventListener('input', () => { showVol(); save({ vol: +$('vol').value }); }); showVol();
+
+// ── tabs: #send / #receive in the URL, so each device can bookmark its role ──
+const TAB_HASH = { tx: 'send', rx: 'receive', history: 'history' };
+function showTab(name) {
+  for (const b of document.querySelectorAll('nav [role=tab]')) {
+    const on = b.dataset.panel === name;
+    b.setAttribute('aria-selected', on);
+    $(b.dataset.panel).hidden = !on;
+  }
+  history.replaceState(null, '', '#' + TAB_HASH[name]);
+  save({ tab: name });
+}
+for (const b of document.querySelectorAll('nav [role=tab]')) b.onclick = () => showTab(b.dataset.panel);
+showTab(Object.keys(TAB_HASH).find(k => '#' + TAB_HASH[k] === location.hash) ?? saved.tab ?? 'tx');
+const log = (...a) => {
+  const line = a.join(' ');
+  $('log').textContent += line + '\n'; $('log').scrollTop = 1e9;
+  $('logsum').textContent = 'Log — ' + line;
+};
+const enc = new TextEncoder();
+
+const wasmBytes = fetch('sonicast.wasm').then(r => r.arrayBuffer());
+const stub = m => {
+  const im = {};
+  for (const i of WebAssembly.Module.imports(m))
+    if (i.kind === 'function') (im[i.module] ??= {})[i.name] = () => { throw new Error('wasm import ' + i.name); };
+  return im;
+};
+async function load(bytes) { const m = await WebAssembly.compile(bytes); return (await WebAssembly.instantiate(m, stub(m))).exports; }
+const view = (w, p, n) => new Uint8Array(w.memory.buffer, p, n >>> 0);
+const blobURL = src => URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+const COMMON = `const stub = ${stub}; ${load}; const view = ${view};`;
+
+// ── TX worker: renders PCM on demand ──
+const TX_WORKER = blobURL(COMMON + `
+const CH = 24000;
+let w, tx, buf;
+onmessage = async e => {
+  const { wasm, msg, mask, sound } = e.data;
+  w = await load(wasm);
+  const n = msg.byteLength, p = w.alloc(n);
+  new Uint8Array(w.memory.buffer, p, n).set(new Uint8Array(msg));
+  tx = w.tx_new(p, n, mask, sound);        // RaptorQ encodes the whole object here
+  w.dealloc(p, n);
+  buf = w.alloc(CH * 4);
+  const port = e.ports[0];
+  port.onmessage = () => {
+    w.tx_render(tx, buf, CH);
+    const out = new Float32Array(w.memory.buffer, buf, CH).slice();
+    port.postMessage(out, [out.buffer]);
+  };
+  postMessage('ready');
+};`);
+
+// ── RX worker: demod + decode off the main thread; camera-read QR packets join the same decoder ──
+const RX_WORKER = blobURL(COMMON + `const NP = [...Array(${NAMES.length}).keys()];
+let w, rx, buf, last = 0, done = false, peak = 0, sq = 0, cnt = 0, clips = 0, level = null, qr = 0, qrBad = 0, qrNew = 0, pend = [];
+function stats() {
+  return {
+    snr: new Float32Array(w.memory.buffer, w.rx_snr(rx), 64).slice(),
+    ok: NP.map(p => w.rx_ok(rx, p)), bad: NP.map(p => w.rx_bad(rx, p)), level,
+    frames: NP.map(p => w.rx_frames(rx, p)), rates: NP.map(p => w.tx_rate(1 << p)), ppm: w.rx_ppm(rx),
+    seen: w.rx_seen(rx), needed: w.rx_needed(rx), progress: w.rx_progress(rx), rec: w.rx_recommend(rx), qr, qrBad, qrNew,
+  };
+}
+function tick() {
+  const now = performance.now();
+  if (now - last < 500) return;
+  last = now;
+  if (cnt) level = { peak: 20 * Math.log10(peak + 1e-9), rms: 10 * Math.log10(sq / cnt + 1e-18), clips };
+  peak = sq = cnt = clips = 0;
+  postMessage({ stat: stats() });
+}
+function finish() {
+  if (done || !w.rx_done(rx)) return;
+  done = true;
+  const payload = view(w, w.rx_result_ptr(rx), w.rx_result_len(rx)).slice();
+  postMessage({ stat: stats(), payload }, [payload.buffer]);
+}
+function packet(b) {
+  const p = w.alloc(b.length);
+  view(w, p, b.length).set(b);
+  const seen = w.rx_seen(rx);
+  if (w.rx_feed_packet(rx, p, b.length)) { qr++; if (w.rx_seen(rx) > seen) qrNew++; } else qrBad++;
+  w.dealloc(p, b.length);
+  tick(); finish();
+}
+onmessage = async e => {
+  if (e.data.packet) { if (rx) packet(e.data.packet); else pend.push(e.data.packet); return; }
+  const { wasm, rate } = e.data;
+  w = await load(wasm);
+  rx = w.rx_new(rate);
+  buf = w.alloc(4 * 8192);
+  pend.forEach(packet); pend = [];
+  if (e.ports[0]) e.ports[0].onmessage = m => {
+    const x = m.data;
+    new Float32Array(w.memory.buffer, buf, x.length).set(x);
+    for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > peak) peak = a; if (a > 0.98) clips++; sq += x[i] * x[i]; }
+    cnt += x.length;
+    w.rx_push(rx, buf, x.length);
+    tick(); finish();
+  };
+};`);
+
+// ── QR worker: camera frames → QR scan → sonicast packets (2; three from an RGB frame), another QR code's content (1),
+// nothing (0), unreadable (−1) ──
+const QR_WORKER = blobURL(COMMON + `
+let w, s, buf = 0, cap = 0;
+onmessage = async e => {
+  if (e.data.wasm) { w = await load(e.data.wasm); s = w.qrs_new(); postMessage({ ready: true }); return; }
+  const { rgba, width, height } = e.data, n = rgba.byteLength;
+  if (n > cap) { if (cap) w.dealloc(buf, cap); buf = w.alloc(n); cap = n; }
+  view(w, buf, n).set(new Uint8Array(rgba));
+  const t = performance.now();
+  const kind = w.qrs_scan(s, buf, width, height);
+  const outs = kind > 0 ? Array.from({ length: w.qrs_count(s) }, (_, i) => view(w, w.qrs_ptr(s, i), w.qrs_len(s, i)).slice()) : [];
+  postMessage({ kind, outs, info: w.qrs_info(s), ms: performance.now() - t }, outs.map(o => o.buffer));
+};`);
+
+// ── worklets: player pulls chunks from the TX worker; tap pushes mic chunks to the RX worker ──
+const WORKLET = blobURL(`
+registerProcessor('player', class extends AudioWorkletProcessor {
+  constructor() {
+    super(); this.q = []; this.off = 0; this.queued = 0; this.pending = false;
+    this.port.onmessage = e => {
+      this.src = e.ports[0];
+      this.src.onmessage = m => { this.q.push(m.data); this.queued += m.data.length; this.pending = false; this.want(); };
+      this.want();
+    };
+  }
+  want() { if (this.src && !this.pending && this.queued < 72000) { this.pending = true; this.src.postMessage(0); } }
+  process(_, outputs) {
+    const out = outputs[0], L = out[0];
+    for (let i = 0; i < L.length; i++) {
+      if (!this.q.length) { L[i] = 0; continue; }
+      const c = this.q[0];
+      L[i] = c[this.off++]; this.queued--;
+      if (this.off >= c.length) { this.q.shift(); this.off = 0; }
+    }
+    for (let ch = 1; ch < out.length; ch++) out[ch].set(L);
+    this.want();
+    return true;
+  }
+});
+registerProcessor('tap', class extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Float32Array(4096); this.n = 0; this.port.onmessage = e => { this.dst = e.ports[0]; }; }
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (ch && this.dst) {
+      this.b.set(ch, this.n); this.n += ch.length;
+      if (this.n >= this.b.length) { this.dst.postMessage(this.b, [this.b.buffer]); this.b = new Float32Array(4096); this.n = 0; }
+    }
+    return true;
+  }
+});`);
+
+async function context(opts) {
+  if (!window.isSecureContext || !window.AudioWorkletNode)
+    throw new Error(`audio needs a secure context: open this page via https:// or localhost (now ${location.origin}). Try "make serve-https".`);
+  const ctx = new AudioContext(opts);
+  await ctx.audioWorklet.addModule(WORKLET);
+  await ctx.resume();
+  return ctx;
+}
+
+// ── profile picker with live rate labels ──
+// Profile picker renders at once; rates fill in when the wasm is ready.
+{
+  const on = saved.profiles ?? ['robust', 'air16'];
+  $('profiles').innerHTML = '<div class="profs">' + NAMES.map((n, i) => { const [m, r, b, g, use] = META[i];
+    return `<label class="prof"><input type="checkbox" id="p${i}" ${on.includes(n) ? 'checked' : ''}>` +
+      `<span><b>${n}</b><br><span class="meta">${m} ${r} · ${b}${g !== '10.7 ms' ? ` · ${g} guard` : ''}</span></span>` +
+      `<span class="rate" id="rate${i}">…</span><span class="use">${use}</span></label>`; }).join('') + '</div>';
+  const paint = () => NAMES.forEach((_, i) => $('p' + i).closest('.prof').classList.toggle('on', $('p' + i).checked));
+  paint();
+  $('profiles').onchange = () => { paint(); save({ profiles: NAMES.filter((_, i) => $('p' + i).checked) }); };
+}
+let mainW;
+(async () => {
+  mainW = await load(await wasmBytes);
+  NAMES.forEach((_, i) => { $('rate' + i).textContent = `${(mainW.tx_rate(1 << i) * 8 / 1000).toFixed(1)} kbps`; });
+})();
+const mask = () => NAMES.reduce((m, _, i) => m | ($('p' + i).checked ? 1 << i : 0), 0);
+
+// ── TX ──
+let lastTxHash = null;
+const TEXT_ENTRY = '.sonicast-text';   // the Text box travels as this tar entry
+const MANIFEST = '.sonicast-manifest'; // JSON list of {name, size, sha256}: the receiver re-checks every entry
+const sha256 = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
+// short form for eyeballing: first 16 hex digits in groups of 4; full hash on hover, click copies it
+const hashCode = h => `<code title="${h} (click to copy)" data-hash="${h}">${h.slice(0, 16).match(/.{4}/g).join(' ')}</code>`;
+document.addEventListener('click', async e => {
+  const h = e.target.closest('[data-hash]')?.dataset.hash;
+  if (h) { try { await navigator.clipboard.writeText(h); log('hash copied'); } catch { log(h); } }
+});
+const label = name => name === TEXT_ENTRY ? '(text)' : name;
+function hashTable(rows) {   // rows: {name, size, sha256, check?}
+  return '<table>' + rows.map(r => `<tr><td>${hashCode(r.sha256)}</td><td>${r.check ?? ''}</td><td>${esc(label(r.name))}</td>` +
+    `<td class="hint">${r.size} B</td></tr>`).join('') + '</table>';
+}
+
+// A generated test file: xorshift bytes seeded by the size, so every run (and every device) makes the same file,
+// and it doesn't compress, so it measures the real throughput.
+function testFile(size) {
+  const words = new Uint32Array(Math.ceil(size / 4));
+  let x = (size ^ 0x9e3779b9) >>> 0 || 1;
+  for (let i = 0; i < words.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; words[i] = x; }
+  const label = size >= 1 << 20 ? `${size >> 20}MB` : size >= 1024 ? `${size >> 10}KB` : `${size}B`;
+  return new File([new Uint8Array(words.buffer, 0, size)], `sonicast-test-${label}.bin`, { lastModified: 1700000000000 });
+}
+const chosenTestFile = () => +$('testsize').value ? [testFile(+$('testsize').value)] : [];
+if (saved.testsize != null) $('testsize').value = saved.testsize;
+$('testsize').onchange = () => save({ testsize: $('testsize').value });
+
+async function pack(w, src = { files: [...$('dir').files, ...$('files').files, ...chosenTestFile()], text: $('txtext').value }) {
+  const { files, text } = src;
+  if (!files.length && !text) return null;
+  const entries = [];
+  if (text) entries.push({ name: TEXT_ENTRY, data: enc.encode(text), mtime: Date.now() / 1000 });
+  for (const f of files) entries.push({ name: f.webkitRelativePath || f.name, data: new Uint8Array(await f.arrayBuffer()), mtime: f.lastModified / 1000 });
+  const manifest = await Promise.all(entries.map(async e => ({ name: e.name, size: e.data.length, sha256: await sha256(e.data) })));
+  entries.push({ name: MANIFEST, data: enc.encode(JSON.stringify({ v: 1, files: manifest })), mtime: Date.now() / 1000 });
+  const tw = w.pack_new();
+  for (const e of entries) {
+    const path = enc.encode(e.name);
+    const pp = w.alloc(path.length), dp = w.alloc(e.data.length);
+    view(w, pp, path.length).set(path); view(w, dp, e.data.length).set(e.data);
+    w.pack_add(tw, pp, path.length, dp, e.data.length, e.mtime);
+    w.dealloc(pp, path.length); w.dealloc(dp, e.data.length);
+  }
+  const z = $('compress').checked;
+  const b = z ? w.pack_finish(tw) : w.pack_finish_raw(tw);
+  const out = view(w, w.buf_ptr(b), w.buf_len(b)).slice();
+  w.buf_free(b);
+  const raw = entries.reduce((a, e) => a + (e.name === MANIFEST ? 0 : e.data.length), 0);
+  log(`packed ${files.length} file(s)${text ? ' + text' : ''}, ${raw} B → ${out.length} B ${z ? `tar.zst (${(out.length / Math.max(raw, 1) * 100).toFixed(0)}%)` : 'tar, uncompressed'}`);
+  const th = await sha256(out);
+  $('txhash').innerHTML = `<div class="big">transfer ${hashCode(th)} <span class="hint">— should match the receiver's</span></div>` + hashTable(manifest);
+  lastTxHash = th;
+  return out;
+}
+
+// ── secret key: AES-256-GCM over the packed tar.zst, key from PBKDF2-SHA256 (200k rounds) ──
+// Layout: "SCK1" | salt[16] | iv[12] | ciphertext+tag. Encrypting after compression keeps the size.
+const MAGIC = new Uint8Array([0x53, 0x43, 0x4B, 0x31]);
+const isLocked = b => b.length > 32 && MAGIC.every((v, i) => b[i] === v);
+async function aesKey(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 200000, hash: 'SHA-256' }, base,
+                                 { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function lock(data, pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: MAGIC }, await aesKey(pass, salt), data));
+  const out = new Uint8Array(4 + 16 + 12 + ct.length);
+  out.set(MAGIC); out.set(salt, 4); out.set(iv, 20); out.set(ct, 32);
+  return out;
+}
+async function unlock(b, pass) {
+  const key = await aesKey(pass, b.slice(4, 20));
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(20, 32), additionalData: MAGIC }, key, b.slice(32)));
+}
+function unpackBytes(w, bytes) {
+  const td = new TextDecoder();
+  const p = w.alloc(bytes.length); view(w, p, bytes.length).set(bytes);
+  const u = w.unpack(p, bytes.length), out = [];
+  w.dealloc(p, bytes.length);
+  for (let i = 0; i < w.unpack_count(u); i++)
+    out.push({ name: td.decode(view(w, w.unpack_name_ptr(u, i), w.unpack_name_len(u, i))),
+               data: view(w, w.unpack_data_ptr(u, i), w.unpack_data_len(u, i)).slice() });
+  w.unpack_free(u);
+  return out;
+}
+// The send key lives in sessionStorage (survives a reload of this tab, not kept on disk for good).
+// The receive key is never stored: it's typed fresh each time.
+sessionStorage.removeItem('sonicast-rxkey');
+for (const id of ['txkey']) {
+  $(id).value = sessionStorage.getItem('sonicast-' + id) ?? '';
+  $(id).addEventListener('input', () => sessionStorage.setItem('sonicast-' + id, $(id).value));
+}
+// Encrypt / Encrypted checkboxes reveal the key fields; their state is remembered (the keys' storage is above).
+for (const [cb, box, key] of [['txenc', 'txkeybox', 'txkey'], ['rxenc', 'rxkeybox', 'rxkey']]) {
+  const sync = () => { $(box).hidden = !$(cb).checked; };
+  if (saved[cb] != null) $(cb).checked = saved[cb];
+  $(cb).onchange = () => { sync(); save({ [cb]: $(cb).checked }); if ($(cb).checked) $(key).focus(); };
+  sync();
+}
+// Sound / QR / mic / camera choices and the QR settings are remembered.
+for (const id of ['txsound', 'txqr', 'rxmic', 'rxcam']) {
+  if (saved[id] != null) $(id).checked = saved[id];
+  $(id).addEventListener('change', () => save({ [id]: $(id).checked }));
+}
+for (const id of ['qrfps', 'qrlevel', 'qrcolors', 'qrsize', 'qrquiet']) {
+  if (saved[id] != null) $(id).value = saved[id];
+  $(id).addEventListener('change', () => save({ [id]: $(id).value }));
+}
+// with sound on, the QR packets match the audio's size, which sets the code size
+const syncQrSize = () => {
+  $('qrsize').disabled = $('txsound').checked;
+  $('qrsizehint').textContent = $('txsound').checked ? '— set by the sound packets while 🔊 is on' : '(--size)';
+};
+$('txsound').addEventListener('change', syncQrSize); syncQrSize();
+
+// each "Send as" / "Receive with" toggle shows its options only while it's on
+for (const [cb, box] of [['txsound', 'soundopts'], ['txqr', 'qropts'], ['rxmic', 'micstats']]) {
+  const sync = () => { $(box).hidden = !$(cb).checked; };
+  $(cb).addEventListener('change', sync); sync();
+}
+$('qrfull').onclick = () => $('qrwrap').requestFullscreen?.().catch(e => log('full screen unavailable:', e.message));
+for (const c of document.querySelectorAll('.showkey')) c.onchange = () => { $(c.dataset.for).type = c.checked ? 'text' : 'password'; };
+
+// Keep the screen on while a session runs (phones otherwise sleep and the audio stops).
+// The browser drops the lock when the tab is hidden, so re-take it when it becomes visible again.
+let wakeLock = null;
+async function wake(on) {
+  if (!('wakeLock' in navigator)) { if (on) log('(screen wake lock not supported: keep the screen on manually)'); return; }
+  try {
+    if (on && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.onrelease = () => { wakeLock = null; }; }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { log('wake lock:', e.message ?? e); }
+}
+const syncWake = () => wake(!!(txSession || rxSession));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncWake(); });
+
+// ── history: receive results, stored in localStorage, exportable ──
+const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Link: free text with suggestions = presets + anything typed before (here or in History).
+const LINK_PRESETS = ['airwaves', 'cable', 'USB converter + cable', 'speaker → mic', 'speaker → USB converter mic', 'Bluetooth speaker → mic'];
+function refreshLinks() {
+  const seen = [...new Set([...LINK_PRESETS, ...loadHistory().map(r => r.link).filter(Boolean), saved.link].filter(Boolean))];
+  $('links').innerHTML = seen.map(l => `<option value="${esc(l)}">`).join('');
+}
+$('link').value = saved.link ?? 'airwaves';
+if (saved.note) $('note').value = saved.note;
+$('link').onchange = () => { save({ link: $('link').value }); refreshLinks(); };
+$('note').oninput = () => save({ note: $('note').value });
+
+const HKEY = 'sonicast-history';
+const loadHistory = () => { try { return JSON.parse(localStorage.getItem(HKEY) || '[]'); } catch { return []; } };
+const storeHistory = h => { try { localStorage.setItem(HKEY, JSON.stringify(h.slice(-500))); } catch (e) { log('history not saved:', e.message); } };
+
+function record(sess, reason) {
+  const st = sess.stat;
+  if (!st || !(st.frames.some(f => f) || st.qr)) return;       // nothing heard or seen: nothing to record
+  const total = st.frames.reduce((a, b) => a + b, 0) + st.qr;
+  if (total === sess.savedFrames && !sess.files) return;        // unchanged since the last snapshot
+  sess.savedFrames = total;
+  const profiles = NAMES.map((name, p) => {
+    const tot = st.ok[p] + st.bad[p], pct = tot ? st.ok[p] / tot * 100 : 0, rate = st.rates[p] * 8 / 1000;
+    return { name, frames: st.frames[p], ok: st.ok[p], total: tot, pct: +pct.toFixed(1), rate_kbps: +rate.toFixed(2), effective_kbps: +(rate * pct / 100).toFixed(2) };
+  }).filter(r => r.frames);
+  const h = loadHistory();
+  h.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    time: new Date().toISOString(), reason,
+    mode: (sess.calibrate ? 'calibrate' : sess.cam && !sess.mic ? '' : 'listen') + (sess.cam ? (sess.mic ? '+camera' : sess.calibrate ? ' (camera)' : 'camera') : ''),
+    link: $('link').value, note: $('note').value,
+    duration_s: +((performance.now() - sess.t0) / 1000).toFixed(1),
+    sample_rate: sess.rate, mic: sess.micLabel, camera_frames: st.qr,
+    camera: sess.cam ? { scans: sess.cam.n.scans, read_pct: +(sess.cam.n.read / Math.max(sess.cam.n.scans, 1) * 100).toFixed(1),
+      unreadable_pct: +(sess.cam.n.unreadable / Math.max(sess.cam.n.scans, 1) * 100).toFixed(1), packets: sess.cam.n.packets,
+      new_packets: st.qrNew, ms_per_scan: +sess.cam.ms.toFixed(0),
+      scans_per_s: +(sess.cam.n.scans / Math.max((performance.now() - sess.t0) / 1000, 1)).toFixed(1),
+      kbps: +(sess.cam.n.bytes / 1024 / Math.max((performance.now() - sess.t0) / 1000, 1)).toFixed(2),
+      rgb_channels_pct: sess.cam.n.rgbReads ? sess.cam.n.ch.map(c => +(c / sess.cam.n.rgbReads * 100).toFixed(0)) : null, qr: sess.cam.info ? `v${sess.cam.info & 255}-${'LMQH'[sess.cam.info >> 8 & 3]}${sess.cam.info & 1 << 10 ? ' RGB' : ''}` : null } : null,
+    clock_ppm: +st.ppm.toFixed(1),
+    peak_dbfs: st.level ? +st.level.peak.toFixed(1) : null, clips: st.level?.clips ?? null,
+    recommended: st.rec >= 0 ? NAMES[st.rec] : null,
+    file: sess.files ? sess.files.map(f => `${f.name} (${f.data.length} B)`).join('; ') : null,
+    encrypted: !!sess.locked,
+    sha256: sess.sha256 ?? null, verified: sess.verified ?? null,
+    profiles, snr: Array.from(st.snr, v => Number.isNaN(v) ? null : +v.toFixed(1)),
+  });
+  storeHistory(h);
+  renderHistory();
+  log(`saved to history (${reason})`);
+}
+
+// a run's camera numbers, as chips
+function camSummary(c) {
+  return [`<b>📷 ${esc(c.qr ?? 'no code read')}</b>`, `read ${c.read_pct}%`, `unreadable ${c.unreadable_pct}%`,
+    c.kbps != null && `${c.kbps.toFixed(1)} KB/s`, `${c.new_packets ?? '?'} new / ${c.packets} packets`,
+    `${c.ms_per_scan} ms/scan`, c.scans_per_s != null && `${c.scans_per_s} scans/s`,
+    c.rgb_channels_pct && `R ${c.rgb_channels_pct[0]}% G ${c.rgb_channels_pct[1]}% B ${c.rgb_channels_pct[2]}%`].filter(Boolean);
+}
+
+function renderHistory() {
+  const h = loadHistory();
+  $('hcount').textContent = `${h.length} run${h.length === 1 ? '' : 's'}`;
+  $('hlist').innerHTML = !h.length ? '<p class="hint">No runs yet.</p>' :
+    h.slice().reverse().map(r => {
+      const best = r.profiles.reduce((a, b) => (b.effective_kbps > (a?.effective_kbps ?? -1) ? b : a), null);
+      return `<div class="run" data-id="${r.id}">` +
+        `<div class="top"><span><b>${esc(new Date(r.time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))}</b> · ${esc(r.mode)}` +
+          `${r.file ? ' · ✓ received' : ''}${r.encrypted ? ' 🔒' : ''}${r.verified === false ? ' <span class="bad">✗ hash</span>' : ''}</span>` +
+          `<span>${best ? `best <b>${esc(best.name)}</b> ${best.effective_kbps.toFixed(1)} kbps` : ''}</span></div>` +
+        `<div class="edit"><input data-f="link" list="links" value="${esc(r.link)}" placeholder="link" aria-label="link">` +
+          `<input data-f="note" value="${esc(r.note)}" placeholder="note" aria-label="note"></div>` +
+        (r.profiles.length ? `<div class="ps">${r.profiles.map(p => `<span${p === best ? ' class="best"' : ''}><b>${esc(p.name)}</b> ${p.pct.toFixed(0)}% · ${p.effective_kbps.toFixed(1)}</span>`).join('')}</div>` : '') +
+        (r.camera ? `<div class="ps">${camSummary(r.camera).map(t => `<span>${t}</span>`).join('')}</div>`
+          : r.camera_frames ? `<div class="ps"><span><b>📷</b> ${r.camera_frames} QR packets</span></div>` : '') +
+        `<div class="foot"><span>${r.duration_s.toFixed(0)} s</span>` +
+          `${r.sample_rate ? `<span>clock ${r.clock_ppm >= 0 ? '+' : ''}${r.clock_ppm.toFixed(0)} ppm</span>` : ''}` +
+          `${r.peak_dbfs != null ? `<span>peak ${r.peak_dbfs} dBFS${r.clips ? ' ⚠ clipped' : ''}</span>` : ''}` +
+          `<button class="btn small danger" data-del aria-label="delete run">Delete</button></div></div>`;
+    }).join('');
+}
+$('hlist').addEventListener('change', e => {
+  const tr = e.target.closest('[data-id]'), f = e.target.dataset.f;
+  if (!tr || !f) return;
+  const h = loadHistory(), r = h.find(x => x.id === tr.dataset.id);
+  if (r) { r[f] = e.target.value; storeHistory(h); if (f === 'link') refreshLinks(); }
+});
+$('hlist').addEventListener('click', e => {
+  if (!e.target.matches('[data-del]')) return;
+  const id = e.target.closest('[data-id]').dataset.id;
+  storeHistory(loadHistory().filter(x => x.id !== id)); renderHistory();
+});
+$('hclear').onclick = () => { if (confirm('Delete all history?')) { storeHistory([]); renderHistory(); } };
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+$('hjson').onclick = () => download(`sonicast-history-${stamp()}.json`, JSON.stringify(loadHistory(), null, 2), 'application/json');
+$('hcsv').onclick = () => {
+  const cols = ['time', 'mode', 'link', 'note', 'duration_s', 'sample_rate', 'mic', 'clock_ppm', 'peak_dbfs', 'clips', 'recommended', 'file', 'encrypted',
+                'profile', 'frames', 'blocks_ok', 'blocks_total', 'success_pct', 'rate_kbps', 'effective_kbps',
+                'camera_qr', 'camera_scans', 'camera_scans_per_s', 'camera_ms_per_scan', 'camera_read_pct', 'camera_unreadable_pct',
+                'camera_packets', 'camera_new_packets', 'camera_kbps', 'camera_rgb_channels_pct'];
+  const q = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  // one row per profile heard, with the run's camera numbers on each; a camera-only run gets one row
+  const rows = loadHistory().flatMap(r => {
+    const c = r.camera ?? {};
+    const cam = [c.qr, c.scans, c.scans_per_s, c.ms_per_scan, c.read_pct, c.unreadable_pct, c.packets, c.new_packets, c.kbps, c.rgb_channels_pct?.join('/')];
+    return (r.profiles.length ? r.profiles : [{}]).map(p => [r.time, r.mode, r.link, r.note, r.duration_s, r.sample_rate, r.mic, r.clock_ppm,
+      r.peak_dbfs, r.clips, r.recommended, r.file, !!r.encrypted, p.name, p.frames, p.ok, p.total, p.pct, p.rate_kbps, p.effective_kbps, ...cam].map(q).join(','));
+  });
+  download(`sonicast-history-${stamp()}.csv`, [cols.join(','), ...rows].join('\n') + '\n', 'text/csv');
+};
+renderHistory();
+refreshLinks();
+
+// One session per side: starting a new one (or Stop) tears down the old one first.
+let txSession = null, rxSession = null;
+function stopTx() {
+  if (!txSession) return;
+  const { ctx, worker, qr } = txSession; txSession = null;
+  worker?.terminate(); ctx?.close();
+  if (qr) { clearInterval(qr.timer); mainW.qrtx_free(qr.tx); $('qrcard').hidden = true; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  $('txstop').disabled = true; $('txinfo').textContent = '';
+  log('transmit stopped');
+  syncWake();
+}
+function stopRx() {
+  if (!rxSession) return;
+  record(rxSession, rxSession.files && !rxSession.fileRecorded ? 'file received' : 'stopped');
+  const { ctx, worker, mic, cam } = rxSession; rxSession = null;
+  mic?.getTracks().forEach(t => t.stop()); worker.terminate(); ctx?.close();
+  if (cam) { clearInterval(cam.timer); cam.worker.terminate(); cam.stream.getTracks().forEach(t => t.stop()); $('cam').srcObject = null; $('cam').hidden = true; $('camstats').hidden = true; }
+  $('rxstop').disabled = true; $('snap').disabled = true;
+  log('receive stopped');
+  syncWake();
+}
+$('txstop').onclick = stopTx;
+$('rxstop').onclick = stopRx;
+$('snap').onclick = () => rxSession && record(rxSession, 'snapshot');
+
+// The QR side of Test: ~8 KB of text that doesn't compress, so it spans ~20 frames and a receiver's camera
+// can decode it end to end (and check the transfer hash) without the sender picking anything.
+function qrTestText() {
+  let x = 0x9e3779b9, out = 'sonicast QR test\n';
+  for (let i = 0; i < 128; i++) {
+    let line = `${String(i).padStart(3, '0')} `;
+    for (let j = 0; j < 30; j++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; line += ((x >>> 0) & 15).toString(16); }
+    out += line + ' ' + line.slice(4).split('').reverse().join('') + '\n';
+  }
+  return out;
+}
+
+// QR frames: the same payload as the sound, as fountain packets in QR codes. Sized like the audio packets so a
+// receiver can combine both; with sound on too, they start past the audio's packets so neither repeats the other.
+const AUDIO_SYMBOL = 488;
+// withSound: the frames' packets mix with the audio's in one receiver, so they're audio-sized (and the
+// version follows from that); otherwise they fill the chosen code size.
+function startQr(w, msg, withSound) {
+  const planes = +$('qrcolors').value, level = +$('qrlevel').value;
+  const p = w.alloc(msg.length); view(w, p, msg.length).set(msg);
+  const tx = w.qrtx_new(p, msg.length, level, +$('qrsize').value, withSound ? AUDIO_SYMBOL : 0, withSound ? 1 << 20 : 0, planes);
+  w.dealloc(p, msg.length);
+  if (!tx) throw new Error(withSound ? 'QR frames: payload too large for the chosen error correction'
+    : `QR frames: code size ${$('qrsize').value} at level ${'LMQH'[level]} is too small for a frame, or for this many bytes; pick a larger size`);
+  const cv = $('qrcv'), g = cv.getContext('2d'), Q = +$('qrquiet').value;
+  let img = null, n = 0;
+  const frame = () => {
+    const ptr = w.qrtx_next(tx), size = w.qrtx_size(tx), mods = view(w, ptr, size * size), d = size + 2 * Q;
+    if (cv.width !== d) cv.width = cv.height = d;
+    if (img?.width !== d) img = g.createImageData(d, d);   // per session: the canvas keeps its size between them
+    const px = img.data;
+    px.fill(255);
+    // bit c of a module = colour channel c off (black and white frames: all three)
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const m = mods[y * size + x];
+      if (!m) continue;
+      const i = ((y + Q) * d + x + Q) * 4;
+      px[i] = m & 1 ? 0 : 255; px[i + 1] = m & 2 ? 0 : 255; px[i + 2] = m & 4 ? 0 : 255;
+    }
+    g.putImageData(img, 0, 0);
+    n++;
+    const need = w.qrtx_needed(tx), fps = +$('qrfps').value;
+    $('qrinfo').textContent = `frame ${n} · QR version ${w.qrtx_version(tx)}-${'LMQH'[level]}${planes === 3 ? ' · RGB' : ''} · any ≈${need} frames rebuild it` +
+      `${withSound ? ' (fewer with sound)' : ''} · up to ${(msg.length / need * fps / 1024).toFixed(1)} KB/s at ${fps} fps if every frame is read`;
+  };
+  $('qrcard').hidden = false;
+  frame();
+  return { tx, timer: setInterval(frame, 1000 / +$('qrfps').value) };
+}
+
+async function startTx(sound) {
+  stopTx();
+  const w = mainW ?? await load(await wasmBytes);
+  const m = mask();
+  // Test follows the "Send as" toggles too: the audio test signal and/or QR frames of a built-in test text
+  const audio = $('txsound').checked, qr = $('txqr').checked;
+  if (!audio && !qr) return log('tick 🔊 Sound and/or ▦ QR frames under "Send as"');
+  let msg = sound ? new Uint8Array(0) : await pack(w);
+  if (!msg) return log('pick files, enter text or choose a test file');
+  const qrMsg = sound && qr ? await pack(w, +$('testsize').value ? { files: chosenTestFile(), text: '' } : { files: [], text: qrTestText() }) : msg;
+  if (!sound && $('txenc').checked) {
+    if (!$('txkey').value) { $('txkey').focus(); return log('enter a secret key, or untick Encrypt'); }
+    msg = await lock(msg, $('txkey').value); log(`🔒 encrypted with secret key → ${msg.length} B`);
+  }
+  // receivers refuse transfers over 1 GiB (link::MAX_TRANSFER): packets aren't authenticated, so that caps
+  // what a forged one can make a receiver allocate
+  for (const x of [msg, qrMsg]) if (x.length > 2 ** 30) return log(`too large: ${fmtSize(x.length)} — receivers accept up to 1 GiB per transfer`);
+  const tm = sound && !m ? (1 << NAMES.length) - 1 : m;      // test signal: ticked profiles, or all if none
+  const rate = w.tx_rate(tm);
+  $('txinfo').textContent = sound ? [audio && `test signal: ${NAMES.filter((_, i) => tm & 1 << i).join(' + ')}`, qr && 'QR test frames'].filter(Boolean).join(' · ')
+    : audio ? `${(rate * 8 / 1000).toFixed(1)} kbps → one clean pass ≈ ${(msg.length / rate / 60).toFixed(1)} min${qr ? ' (plus the QR frames)' : ''}`
+    : `${fmtSize(msg.length)} as QR frames`;
+
+  if (!audio) {
+    txSession = { qr: startQr(w, qrMsg, false) };
+    $('txstop').disabled = false;
+    syncWake();
+    log(sound ? 'showing QR test frames' : 'showing QR frames');
+    return;
+  }
+  const ctx = await context({ sampleRate: 48000 });
+  if (txSession) { ctx.close(); return; }          // another click won the race while we awaited
+  const player = new AudioWorkletNode(ctx, 'player', { numberOfInputs: 0, outputChannelCount: [2] });
+  const gain = ctx.createGain();
+  gain.gain.value = vol();
+  $('vol').oninput = () => { gain.gain.value = vol(); };
+  player.connect(gain).connect(ctx.destination);
+
+  const size = msg.length;           // the buffer is transferred below
+  // before the transfer; the test's QR payload isn't the audio's, so it needn't skip the audio's packets
+  const qrs = qr ? startQr(w, qrMsg, !sound) : null;
+  const ch = new MessageChannel();
+  const worker = new Worker(TX_WORKER);
+  txSession = { ctx, worker, qr: qrs };
+  $('txstop').disabled = false;
+  syncWake();
+  worker.onmessage = () => { player.port.postMessage(null, [ch.port1]); log('transmitting'); };
+  worker.postMessage({ wasm: await wasmBytes, msg: msg.buffer, mask: m, sound: sound ? 1 : 0 }, [ch.port2, msg.buffer]);
+  log(sound ? 'encoding test vector…' : `RaptorQ-encoding ${size} B…`);
+}
+$('send').onclick = () => startTx(false).catch(e => log('tx error', e.message ?? e));
+$('sound').onclick = () => startTx(true).catch(e => log('tx error', e.message ?? e));
+
+// ── RX ──
+function draw(s) {
+  const cv = $('snr'), dpr = devicePixelRatio || 1;
+  const W = Math.round(cv.clientWidth * dpr), Hc = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W || cv.height !== Hc) { cv.width = W; cv.height = Hc; }
+  const g = cv.getContext('2d'), bw = cv.width / 64, H = cv.height - 16 * dpr;
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.font = `${10 * dpr}px system-ui`;
+  for (let i = 0; i < 64; i++) {
+    const v = s.snr[i];
+    if (Number.isNaN(v)) continue;
+    const h = Math.max(0, Math.min(40, v)) / 40 * H;
+    g.fillStyle = v < 7 ? '#c33' : v < 14 ? '#ca3' : v < 24 ? '#3a5' : '#38c';
+    g.fillRect(i * bw + 1, H - h, bw - 2, h);
+  }
+  g.fillStyle = '#888';
+  for (let khz = 0; khz <= 24; khz += 4) g.fillText(`${khz}k`, Math.min(khz / 24 * cv.width + 2 * dpr, cv.width - 22 * dpr), cv.height - 3 * dpr);
+
+  // one row per profile heard: frames, blocks, success rate, effective throughput
+  const rows = NAMES.map((n, p) => ({ n, p, f: s.frames[p], ok: s.ok[p], tot: s.ok[p] + s.bad[p] })).filter(r => r.f);
+  $('table').innerHTML = rows.map(({ n, p, f, ok, tot }) => {
+    const pct = tot ? ok / tot * 100 : 0, rate = s.rates[p] * 8 / 1000;
+    const col = pct >= 95 ? 'var(--ok)' : pct >= 50 ? 'var(--warn)' : 'var(--bad)';
+    return `<div class="srow"><b>${n}</b><div class="bar"><i style="width:${pct}%;background:${col}"></i></div><span class="pct">${pct.toFixed(0)}%</span>` +
+      `<span class="sub">${(rate * pct / 100).toFixed(1)} of ${rate.toFixed(1)} kbps · ${ok}/${tot} blocks · ${f} frames</span></div>`;
+  }).join('');
+  $('advice').textContent = !rxSession?.mic ? '' : s.rec < 0 ? 'measuring…' : `recommended sender profile: ${NAMES[s.rec]} (${DESC[s.rec]})`;
+  if (s.level) {
+    const { peak, rms, clips } = s.level;
+    $('level').textContent = `input: peak ${peak.toFixed(1)} dBFS, rms ${rms.toFixed(1)} dBFS` +
+      (clips ? ` — ⚠ CLIPPING (${clips} samples): turn the sender volume down`
+        : peak < -40 ? ' — ⚠ very quiet: turn the sender volume up' : '');
+    $('level').style.color = clips || peak < -40 ? 'var(--bad)' : '';
+  }
+  $('prog').value = s.progress;
+  $('stat').textContent = (s.needed ? `${s.seen} / ≈${s.needed} packets` : '') +
+    (s.frames.some(f => f) ? ` · clock offset ${s.ppm >= 0 ? '+' : ''}${s.ppm.toFixed(0)} ppm` : '') +
+    (rxSession?.cam ? ` · 📷 ${s.qr} QR packet${s.qr === 1 ? '' : 's'} read${rxSession.cam.ms ? ` (${rxSession.cam.ms.toFixed(0)} ms/scan)` : ''}` : '');
+}
+
+const fmtSize = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';
+const dlLink = (label, name, data, cls = 'btn') => {
+  const a = document.createElement('a'), blob = data instanceof Blob ? data : new Blob([data]);
+  a.href = URL.createObjectURL(blob); a.download = name; a.className = cls;
+  a.innerHTML = `<span>⬇ ${esc(label)}</span><span class="filesize">${fmtSize(blob.size)}</span>`;
+  return a;
+};
+
+// Minimal .zip writer (stored, UTF-8 names) so phones can open a received folder without extra apps.
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; });
+const crc32 = d => { let c = ~0; for (let i = 0; i < d.length; i++) c = CRC_TABLE[(c ^ d[i]) & 255] ^ (c >>> 8); return ~c >>> 0; };
+function zip(files) {
+  const now = new Date(), parts = [], central = [];
+  const time = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
+  const date = (now.getFullYear() - 1980) << 9 | (now.getMonth() + 1) << 5 | now.getDate();
+  let offset = 0;
+  for (const f of files) {
+    // sender-supplied names: no absolute paths or "..", same rule as the CLI's save()
+    const name = enc.encode(f.name.split(/[\\/]/).filter(p => p && p !== '.' && p !== '..').join('/') || 'unnamed');
+    const crc = crc32(f.data), n = f.data.length;
+    const head = (sig, extra) => {
+      const h = new DataView(new ArrayBuffer(extra ? 46 : 30));
+      let o = 0; const u32 = v => { h.setUint32(o, v, true); o += 4; }, u16 = v => { h.setUint16(o, v, true); o += 2; };
+      u32(sig); if (extra) u16(20);                  // version made by
+      u16(20); u16(0x0800); u16(0); u16(time); u16(date); u32(crc); u32(n); u32(n); u16(name.length); u16(0);
+      if (extra) { u16(0); u16(0); u16(0); u32(0); u32(offset); }
+      return new Uint8Array(h.buffer);
+    };
+    central.push(head(0x02014b50, true), name);
+    const local = head(0x04034b50, false);
+    parts.push(local, name, f.data);
+    offset += local.length + name.length + n;
+  }
+  const cdSize = central.reduce((a, b) => a + b.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+
+// archive: the whole received payload (decrypted), as sent: tar.zst, or plain tar with "don't compress"
+function showFiles(all, archive) {
+  const t = all.find(f => f.name === TEXT_ENTRY), files = all.filter(f => f !== t);
+  if (t) {
+    $('rxtext').value = new TextDecoder().decode(t.data);
+    $('copytext').disabled = false;
+    log(`✓ received text (${$('rxtext').value.length} chars)`);
+  }
+  for (const a of $('out').querySelectorAll('a')) URL.revokeObjectURL(a.href);
+  const links = files.map(({ name, data }) => dlLink(name, name.split('/').pop(), data));
+  if (archive && files.length > 1) {
+    // name it after the shared top folder if there is one (a sent directory), else sonicast-<time>
+    const tops = new Set(files.map(f => f.name.includes('/') ? f.name.split('/')[0] : ''));
+    const base = tops.size === 1 && !tops.has('') ? [...tops][0] : `sonicast-${stamp()}`;
+    const zst = archive[0] === 0x28 && archive[1] === 0xb5 && archive[2] === 0x2f && archive[3] === 0xfd;
+    const name = `${base}.${zst ? 'tar.zst' : 'tar'}`;
+    links.unshift(dlLink(`all ${files.length} files — ${name}`, name, archive, 'btn primary'),
+                  dlLink(`all ${files.length} files — ${base}.zip`, `${base}.zip`, zip(files), 'btn primary'));
+  }
+  $('out').replaceChildren(...links);
+  if (files.length) log(`✓ received ${files.length} file(s)`);
+}
+$('copytext').onclick = async () => {
+  try { await navigator.clipboard.writeText($('rxtext').value); log('text copied'); }
+  catch { $('rxtext').select(); log('select-all done: copy with your device\'s copy command'); }
+};
+
+let lastPayload = null;               // kept so a wrong/missing key can be fixed without receiving again
+async function openPayload() {
+  let bytes = lastPayload;
+  if (!bytes) return null;
+  if (isLocked(bytes)) {
+    if (!$('rxenc').checked) { $('rxenc').checked = true; $('rxkeybox').hidden = false; }
+    const pass = $('rxkey').value;
+    if (!pass) { $('rxkey').focus(); log('🔒 received files are encrypted: enter the secret key, then "Open with this key"'); $('retry').hidden = false; return null; }
+    try { bytes = await unlock(bytes, pass); }
+    catch { log('🔒 wrong secret key: fix it, then "Open with this key"'); $('retry').hidden = false; return null; }
+    log('🔓 decrypted');
+  }
+  $('retry').hidden = true;
+  const all = unpackBytes(mainW ?? await load(await wasmBytes), bytes);
+  const th = await sha256(bytes);
+  const m = all.find(f => f.name === MANIFEST);
+  let expect = null;
+  try { expect = m ? new Map(JSON.parse(new TextDecoder().decode(m.data)).files.map(f => [f.name, f.sha256])) : null; } catch {}
+  const files = all.filter(f => f !== m);
+  const rows = await Promise.all(files.map(async f => {
+    const h = await sha256(f.data), want = expect?.get(f.name);
+    return { name: f.name, size: f.data.length, sha256: h,
+             check: !expect ? '' : want === h ? '<span class="ok">✓</span>' : '<span class="bad">✗ mismatch</span>', ok: !expect || want === h };
+  }));
+  const bad = rows.filter(r => !r.ok).length;
+  $('rxhash').innerHTML = `<div class="big">transfer ${hashCode(th)} <span class="hint">— should match the sender's</span></div>` +
+    (expect ? `<div class="${bad ? 'bad' : 'ok'}">${bad ? `✗ ${bad} file(s) don't match the sender's manifest` : `✓ all ${rows.length} item(s) match the sender's hashes`}</div>` : '<div class="hint">(sender sent no manifest: compare hashes by eye)</div>') +
+    hashTable(rows);
+  log(`transfer sha256 ${th}${expect ? (bad ? ` — ✗ ${bad} mismatch(es)` : ' — ✓ verified') : ''}`);
+  if (rxSession) { rxSession.sha256 = th; rxSession.verified = expect ? !bad : null; }
+  if (files.length === 1 && files[0].name === 'message.bin') {   // not a sonicast bundle (e.g. `sonicast qr` frames): text if it is text
+    try { $('rxtext').value = new TextDecoder('utf-8', { fatal: true }).decode(files[0].data); $('copytext').disabled = false; } catch {}
+  }
+  showFiles(files, bytes);
+  return files;
+}
+$('retry').onclick = () => openPayload();
+
+// Camera: frames go to the QR worker one at a time (the next as soon as the last is scanned); sonicast
+// packets go on to the RX worker, where they join the microphone's. Another app's QR code is shown as text.
+// The camera panel: how often scans read a code, what the code is, and what the camera adds per second.
+function drawCam(sess) {
+  const cam = sess.cam, box = $('camstats');
+  if (!cam) return;
+  const n = cam.n, r = cam.recent, span = r.length > 1 ? (r.at(-1).t - r[0].t) / 1000 : 0;
+  const pct = k => n.scans ? n[k] / n.scans * 100 : 0;
+  const win = k => r.length ? r.filter(x => x.kind === k).length / r.length * 100 : 0;
+  const rate = span ? r.length / span : 0, kbs = span ? r.reduce((a, x) => a + x.bytes, 0) / span / 1024 : 0;
+  const st = sess.stat, fresh = st?.qr ? st.qrNew / st.qr * 100 : 0;
+  const readNow = win(2), col = readNow >= 60 ? 'var(--ok)' : readNow >= 25 ? 'var(--warn)' : 'var(--bad)';
+  const v = cam.info & 255, lvl = 'LMQH'[cam.info >> 8 & 3], rgb = cam.info & 1 << 10;
+  const ch = n.rgbReads ? ['R', 'G', 'B'].map((c, i) => `${c} ${(n.ch[i] / n.rgbReads * 100).toFixed(0)}%`).join(' ') : '';
+  const advice = !n.scans ? 'starting…'
+    : win(0) > 70 ? 'no code in view most of the time: aim at the sender\'s QR frames, fill most of the picture'
+    : win(-1) > 35 ? 'codes found but often unreadable: move closer, hold steadier, avoid glare; or a smaller code size / level Q on the sender'
+    : readNow >= 60 && st?.qr > 20 && fresh < 50 ? `many repeats: the sender can raise frames per second${rgb ? '' : ' (or use RGB colours)'}`
+    : rgb && n.rgbReads > 10 && Math.min(...n.ch) / n.rgbReads < 0.5 ? 'one colour channel lags: reduce glare, lower screen brightness a little, or move closer'
+    : readNow >= 60 ? 'reading well' : 'reading some: closer and steadier helps';
+  box.hidden = false;
+  box.innerHTML =
+    `<div class="srow"><b>📷 read</b><div class="bar"><i style="width:${readNow}%;background:${col}"></i></div><span class="pct">${readNow.toFixed(0)}%</span>` +
+    `<span class="sub">last 5 s: ${readNow.toFixed(0)}% read · ${win(-1).toFixed(0)}% unreadable · ${win(0).toFixed(0)}% no code · ` +
+    `${rate.toFixed(1)} scans/s · ${cam.ms.toFixed(0)} ms/scan · ${cam.W}×${cam.H}</span></div>` +
+    `<div class="srow"><b>code</b><span class="sub" style="grid-column:2/4">${v ? `QR v${v}-${lvl} · ${rgb ? `RGB (${ch})` : 'black and white'}` : 'none read yet'} · ` +
+    `${kbs.toFixed(1)} KB/s from the camera · ${st?.qrNew ?? 0} new packets of ${st?.qr ?? 0} read (${fresh.toFixed(0)}% new)` +
+    `${st?.qrBad ? ` · ${st.qrBad} failed CRC` : ''} · total ${n.scans} scans, ${pct('read').toFixed(0)}% read</span></div>` +
+    `<div style="font-size:13px;color:var(--muted);margin-top:2px">💡 ${advice}</div>`;
+}
+
+async function startCamera(sess) {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  if (rxSession !== sess) { stream.getTracks().forEach(t => t.stop()); return; }
+  const v = $('cam');
+  v.srcObject = stream; v.hidden = false;
+  await v.play();
+  const worker = new Worker(QR_WORKER);
+  const cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true });
+  const cam = sess.cam = { stream, worker, timer: 0, busy: true, ms: 0, plain: new Set(), W: 0, H: 0,
+    // every scan's outcome, for the camera panel: counts, plus a 5 s window for rates
+    n: { scans: 0, read: 0, unreadable: 0, none: 0, other: 0, packets: 0, bytes: 0, ch: [0, 0, 0], rgbReads: 0 },
+    recent: [], info: 0, drawn: 0 };
+  const grab = () => {
+    if (rxSession !== sess || cam.busy || !v.videoWidth) return;
+    const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));   // ≤1280 px: enough for a screen-filling code, fast to scan
+    const W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    g.drawImage(v, 0, 0, W, H);
+    const img = g.getImageData(0, 0, W, H);
+    cam.busy = true; cam.W = W; cam.H = H;
+    worker.postMessage({ rgba: img.data.buffer, width: W, height: H }, [img.data.buffer]);
+  };
+  worker.onmessage = e => {
+    cam.busy = false;
+    if (e.data.ready) { cam.timer = setInterval(grab, 30); return log(`camera: ${stream.getVideoTracks()[0].label || 'on'} · ${v.videoWidth}×${v.videoHeight}`); }
+    const { kind, outs, info, ms } = e.data;
+    cam.ms = cam.ms ? cam.ms * 0.9 + ms * 0.1 : ms;
+    const n = cam.n, now = performance.now(), bytes = kind === 2 ? outs.reduce((a, o) => a + o.length, 0) : 0;
+    n.scans++;
+    if (kind === 2) {
+      n.read++; n.packets += outs.length; n.bytes += bytes; cam.info = info;
+      if (info & 1 << 10) { n.rgbReads++; for (let c = 0; c < 3; c++) if (info & 1 << (11 + c)) n.ch[c]++; }
+    } else if (kind === -1) n.unreadable++; else if (kind === 0) n.none++; else n.other++;
+    cam.recent.push({ t: now, kind, bytes });
+    while (cam.recent.length && now - cam.recent[0].t > 5000) cam.recent.shift();
+    if (now - cam.drawn > 250) { cam.drawn = now; drawCam(sess); }
+    if (kind === 2) for (const out of outs) sess.worker.postMessage({ packet: out }, [out.buffer]);
+    else if (kind === 1) {
+      const text = new TextDecoder().decode(outs[0]);
+      if (!cam.plain.has(text)) {
+        cam.plain.add(text);
+        log(`📷 QR code (not sonicast): ${text.length > 200 ? text.slice(0, 200) + '…' : text}`);
+        if (!$('rxtext').value) { $('rxtext').value = text; $('copytext').disabled = false; }
+      }
+    }
+    grab();
+  };
+  worker.postMessage({ wasm: await wasmBytes });
+}
+
+async function startRx(calibrate) {
+  stopRx();
+  // Calibrate follows the toggles too: the mic measures the test signal, the camera reads the QR test frames
+  const useMic = $('rxmic').checked, useCam = $('rxcam').checked;
+  if (!useMic && !useCam) return log('tick 🎤 Microphone and/or 📷 Camera under "Receive with"');
+  if (useCam && !navigator.mediaDevices?.getUserMedia) throw new Error(`the camera needs a secure context: open this page via https:// or localhost (now ${location.origin})`);
+  let ctx = null, mic = null, ch = null;
+  if (useMic) {
+    ctx = await context({});     // native rate; Firefox can't feed a mic into a context at another rate
+    mic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+    });
+    const st = mic.getAudioTracks()[0].getSettings();
+    if (st.echoCancellation || st.noiseSuppression || st.autoGainControl) log('⚠ browser kept voice processing on — expect lower profiles only');
+    if (ctx.sampleRate < 44100) log(`⚠ input runs at ${ctx.sampleRate} Hz — upper profiles are impossible`);
+    log(`listening @ ${ctx.sampleRate} Hz${calibrate ? ' (calibration)' : ''}`);
+    log(`mic: ${mic.getAudioTracks()[0].label || 'default'} · track ${st.sampleRate ?? '?'} Hz · ec ${st.echoCancellation} ns ${st.noiseSuppression} agc ${st.autoGainControl}`);
+
+    const tap = new AudioWorkletNode(ctx, 'tap');
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    ctx.createMediaStreamSource(mic).connect(tap).connect(mute).connect(ctx.destination);
+    ch = new MessageChannel();
+    tap.port.postMessage(null, [ch.port1]);
+    if (rxSession) { mic.getTracks().forEach(t => t.stop()); ctx.close(); return; }
+  }
+  const worker = new Worker(RX_WORKER);
+  rxSession = { ctx, worker, mic, cam: null, calibrate, rate: ctx?.sampleRate ?? null, micLabel: mic ? mic.getAudioTracks()[0].label || 'default' : null,
+                t0: performance.now(), stat: null, savedFrames: 0, files: null };
+  const sess = rxSession;
+  $('rxstop').disabled = false; $('snap').disabled = false;
+  syncWake();
+  let t0 = performance.now(), seen0 = 0;
+  worker.onmessage = e => {
+    const { stat, payload } = e.data;
+    sess.stat = stat;
+    draw(stat);
+    if (stat.seen && stat.needed && !payload) {
+      const dt = (performance.now() - t0) / 1000, rate = (stat.seen - seen0) / dt;
+      if (dt > 5 && rate > 0) $('stat').textContent += ` · ≈${((stat.needed - stat.seen) / rate / 60).toFixed(1)} min left`;
+    }
+    if (payload) {
+      lastPayload = payload;
+      sess.locked = isLocked(payload);
+      openPayload().then(files => {
+        sess.files = files ?? [{ name: '(encrypted, not opened)', data: payload }];
+        if (!calibrate) stopRx(); else { record(sess, 'file received'); sess.fileRecorded = true; }
+      });
+    }
+  };
+  worker.postMessage({ wasm: await wasmBytes, rate: ctx?.sampleRate ?? 48000 }, ch ? [ch.port2] : []);
+  if (useCam) startCamera(sess).catch(e => log('camera error:', e.message ?? e));
+}
+$('listen').onclick = () => startRx(false).catch(e => log('rx error', e.message ?? e));
+$('calib').onclick = () => startRx(true).catch(e => log('rx error', e.message ?? e));
+
+// Installable app + offline (needs HTTPS or localhost).
+if ('serviceWorker' in navigator && window.isSecureContext)
+  navigator.serviceWorker.register('sw.js').catch(e => log('offline cache unavailable:', e.message ?? e));
+</script>

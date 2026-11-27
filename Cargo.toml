@@ -1,0 +1,42 @@
+[package]
+name = "sonicast"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Coding stack, outer → inner:
+#   RaptorQ fountain (any ≈K packets rebuild the object)  →  CRC32 per packet  →  LDPC ECC per codeword
+[dependencies]
+raptorq = "2"            # fountain code, RFC 6330
+labrador-ldpc = "1.2"    # ECC: CCSDS TM LDPC, soft min-sum decoding, k = 4096, no_std
+ruzstd = "0.8"           # pure-Rust zstd for the tar.zst payload
+
+# Terminal tool: `cargo install --path . --features cli`. Kept optional so the wasm build stays lean.
+clap = { version = "4", features = ["derive"], optional = true }
+aes-gcm = { version = "0.10", optional = true }
+pbkdf2 = { version = "0.12", optional = true }
+sha2 = { version = "0.10", optional = true }
+getrandom = { version = "0.3", optional = true }
+rpassword = { version = "7", optional = true }
+serde_json = { version = "1", optional = true }
+hound = { version = "3.5", optional = true }
+libc = { version = "0.2", optional = true }   # terminal size and Ctrl-C for `sonicast qr` playback
+
+[features]
+cli = ["dep:clap", "dep:aes-gcm", "dep:pbkdf2", "dep:sha2", "dep:getrandom", "dep:rpassword", "dep:serde_json", "dep:hound", "dep:libc"]
+
+[[bin]]
+name = "sonicast"
+path = "src/bin/sonicast/main.rs"
+required-features = ["cli"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.test]
+opt-level = 3

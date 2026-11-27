@@ -1,0 +1,9 @@
+#
+tmp
+/tmp
+*.tmp
+/target
+*.wasm
+/dist
+__pycache__/
+*.pyc

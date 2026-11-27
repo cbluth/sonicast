@@ -1,0 +1,10 @@
+# Releases: which commit each version is. Tags and GitHub releases follow this file.
+#   ref:   a commit hash or tag, or "main" for the commit you're on now
+#          (the tool pins it to the hash once tagged; at most one entry can say main)
+#   notes: release notes (the tag message and the GitHub release text)
+# make versions (plan) · make apply-versions (local) · make push-versions (publish)
+#
+0.1.0:
+  ref: main
+  notes: |
+    sonicast v0.1.0
